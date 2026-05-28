@@ -1,0 +1,216 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ project.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/project_details.css' %}">
+{% endblock %}
+
+{% with page_id="project" %}
+{% block content %}
+<div class="project-container">
+    <div style="display: none;">{% csrf_token %}</div>
+
+    <div class="project-card">
+        <div class="project-card-header">
+            <a href="{% url 'users:user_detail' project.owner.id %}">
+                <div class="project-card-header-left">
+                    {% if project.owner.avatar %}
+                    <img src="{{ project.owner.avatar.url }}" alt="Аватар автора" class="project-author-avatar">
+                    {% else %}
+                    <img src="{% static 'images/default-avatar.png' %}" alt="Аватар по умолчанию"
+                         class="project-author-avatar">
+                    {% endif %}
+                    <div class="project-meta">
+                        <span class="project-author">{{ project.owner.name }} {{ project.owner.surname }}</span>
+                        <span class="project-date">{{ project.created_at|date:"d.m.Y" }}</span>
+                    </div>
+                </div>
+            </a>
+            <div class="project-card-header-right">
+                <span class="project-status-black">
+                    {% if project.status == "open" %}
+                        Открыт
+                    {% elif project.status == "closed" %}
+                        Закрыт
+                    {% else %}
+                        {{ project.status }}
+                    {% endif %}
+                </span>
+            </div>
+        </div>
+
+        <div class="project-card-body">
+            <h2 class="project-title">{{ project.name }}</h2>
+            <p class="project-description">{{ project.description }}</p>
+
+            {% if project.github_url %}
+            <p class="project-link">
+                {% include 'includes/svg/github.html' %}
+                <a href="{{ project.github_url }}" target="_blank">Репозиторий на GitHub</a>
+            </p>
+            {% endif %}
+        </div>
+
+        <div class="project-actions">
+            <a href="#"
+               class="black-button black-button-share share-button"
+               data-url="/projects/{{ project.id }}">
+                {% include 'includes/svg/share.html' %}
+            </a>
+            {% if request.user.id == project.owner.id %}
+            <a href="{% url 'projects:edit_project' project.id %}" class="black-button">
+                {% include 'includes/svg/pen.html' %}
+                Редактировать
+            </a>
+            {% if project.status == "open" %}
+            <button class="black-button" id="complete-project-btn" data-id="{{ project.id }}">
+                Завершить проект
+            </button>
+            {% endif %}
+            {% else %}
+            {% if request.user.is_authenticated %}
+            <button id="toggle-participate-btn" class="black-button"
+                    data-project="{{ project.id }}"
+                    data-user-id="{{ request.user.id }}"
+                    data-user-name="{{ request.user.name }} {{ request.user.surname }}"
+                    data-user-avatar="{% if request.user.avatar %}{{ request.user.avatar.url }}{% else %}{% static 'images/default-avatar.png' %}{% endif %}"
+            >
+                {% if request.user in project.participants.all %}
+                Отказаться от участия
+                {% else %}
+                Участвовать
+                {% endif %}
+            </button>
+            {% endif %}
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="project-participants-card">
+        <h3>Участники проекта (<span id="participants-count" style="display: inline; white-space: nowrap;">{{ project.participants.count }}</span>)
+        </h3>
+        <div id="participants-list" class="participants-list">
+            {% for member in project.participants.all %}
+            <a href="{% url 'users:user_detail' member.id %}" id="participant-{{ member.id }}" class="participant-link">
+                <div class="participant-item">
+                    {% if member.avatar %}
+                    <img src="{{ member.avatar.url }}" alt="Аватар" class="participant-avatar">
+                    {% else %}
+                    <img src="{% static 'images/default-avatar.png' %}" alt="Аватар по умолчанию"
+                         class="participant-avatar">
+                    {% endif %}
+                    <div class="participant-info">
+                        <span class="participant-name">{{ member.name }} {{ member.surname }}</span>
+                        <span class="participant-role">
+                            {% if member.id == project.owner.id %}Автор проекта{% else %}Участник{% endif %}
+                        </span>
+                    </div>
+                </div>
+            </a>
+            {% empty %}
+            <p id="no-participants">Пока нет участников</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+
+<script>
+    (function () {
+        const participateBtn = document.getElementById('toggle-participate-btn');
+        if (!participateBtn) return;
+
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
+        participateBtn.addEventListener('click', async function (e) {
+            e.preventDefault();
+            const projectId = this.dataset.project;
+            const userId = this.dataset.userId;
+            const userName = this.dataset.userName;
+            const userAvatar = this.dataset.userAvatar;
+
+            const url = `/projects/${projectId}/toggle-participate/`;
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': getCookie('csrftoken'),
+                        'Content-Type': 'application/json'
+                    }
+                });
+                if (!response.ok) {
+                    alert('Ошибка при выполнении запроса');
+                    return;
+                }
+                const data = await response.json();
+                if (data.status === 'ok') {
+                    this.textContent = data.is_participating ? 'Отказаться от участия' : 'Участвовать';
+
+                    const countSpan = document.getElementById('participants-count');
+                    if (countSpan) {
+                        countSpan.textContent = data.participants_count;
+                    }
+
+                    const list = document.getElementById('participants-list');
+                    if (!list) return;
+
+                    if (data.is_participating) {
+                        const participantLink = document.createElement('a');
+                        participantLink.href = `/users/${userId}`;
+                        participantLink.id = `participant-${userId}`;
+                        participantLink.className = 'participant-link';
+                        participantLink.innerHTML = `
+                        <div class="participant-item">
+                            <img src="${userAvatar}" alt="Аватар" class="participant-avatar">
+                            <div class="participant-info">
+                                <span class="participant-name">${userName}</span>
+                                <span class="participant-role">Участник</span>
+                            </div>
+                        </div>
+                    `;
+                        list.appendChild(participantLink);
+
+                        const noParticipants = document.getElementById('no-participants');
+                        if (noParticipants) {
+                            noParticipants.remove();
+                        }
+                    } else {
+                        const participantItem = document.getElementById(`participant-${userId}`);
+                        if (participantItem) {
+                            participantItem.remove();
+                        }
+
+                        if (data.participants_count === 0) {
+                            const noMsg = document.createElement('p');
+                            noMsg.id = 'no-participants';
+                            noMsg.textContent = 'Пока нет участников';
+                            list.appendChild(noMsg);
+                        }
+                    }
+                } else {
+                    alert(data.message || 'Не удалось выполнить действие');
+                }
+            } catch (error) {
+                console.error('Ошибка:', error);
+                alert('Произошла ошибка при отправке запроса');
+            }
+        });
+    })();
+</script>
+{% endblock %}
+{% endwith %}
