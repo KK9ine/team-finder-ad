@@ -1,11 +1,24 @@
+from http import HTTPStatus
+
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.core.paginator import Paginator
 from django.http import JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
-from .forms import RegistrationForm, CustomLoginForm, ProfileEditForm
-from .models import User, Skill, UserSkill
+from django.shortcuts import redirect, render
+from django.urls import reverse
+
+from .forms import CustomLoginForm, ProfileEditForm, RegistrationForm
+from .models import Skill, User, UserSkill
+
+USERS_PER_PAGE = 12
+SKILL_AUTOCOMPLETE_LIMIT = 10
+
+
+def get_paginated_page(request, queryset, per_page=USERS_PER_PAGE):
+    paginator = Paginator(queryset, per_page)
+    page_number = request.GET.get("page")
+    return paginator.get_page(page_number)
 
 
 def register(request):
@@ -14,7 +27,7 @@ def register(request):
         if form.is_valid():
             user = form.save()
             login(request, user)
-            return redirect("/projects/list/")
+            return redirect(reverse("projects:project_list"))
     else:
         form = RegistrationForm()
     return render(request, "users/register.html", {"form": form})
@@ -26,7 +39,7 @@ def user_login(request):
         if form.is_valid():
             user = form.get_user()
             login(request, user)
-            return redirect("/projects/list/")
+            return redirect(reverse("projects:project_list"))
     else:
         form = CustomLoginForm()
     return render(request, "users/login.html", {"form": form})
@@ -35,11 +48,13 @@ def user_login(request):
 @login_required
 def user_logout(request):
     logout(request)
-    return redirect("/projects/list/")
+    return redirect(reverse("projects:project_list"))
 
 
 def user_detail(request, user_id):
-    profile_user = get_object_or_404(User, id=user_id, is_active=True)
+    profile_user = User.objects.filter(id=user_id, is_active=True).first()
+    if profile_user is None:
+        return JsonResponse({"error": "User not found"}, status=HTTPStatus.NOT_FOUND)
     skills = Skill.objects.filter(skill_users__user=profile_user)
     return render(
         request,
@@ -83,12 +98,14 @@ def users_list(request):
 
     skill_name = request.GET.get("skill")
     if skill_name:
-        active_skill = get_object_or_404(Skill, name=skill_name)
+        active_skill = Skill.objects.filter(name=skill_name).first()
+        if active_skill is None:
+            return JsonResponse(
+                {"error": "Skill not found"}, status=HTTPStatus.NOT_FOUND
+            )
         users_qs = users_qs.filter(user_skills__skill=active_skill).distinct()
 
-    paginator = Paginator(users_qs, 12)
-    page_number = request.GET.get("page")
-    page_obj = paginator.get_page(page_number)
+    page_obj = get_paginated_page(request, users_qs)
 
     return render(
         request,
@@ -101,39 +118,43 @@ def users_list(request):
     )
 
 
-
-
-
 @login_required
 def skill_autocomplete(request):
-    q = request.GET.get("q", "")
-    skills = Skill.objects.filter(name__istartswith=q)[:10]
-    data = [{"id": s.id, "name": s.name} for s in skills]
+    query = request.GET.get("q", "")
+    skills = Skill.objects.filter(name__istartswith=query)[:SKILL_AUTOCOMPLETE_LIMIT]
+    data = [{"id": skill.id, "name": skill.name} for skill in skills]
     return JsonResponse(data, safe=False)
 
 
 @login_required
 def add_user_skill(request, user_id):
     if request.user.id != user_id:
-        return JsonResponse({"error": "Forbidden"}, status=403)
-    user = get_object_or_404(User, id=user_id)
+        return JsonResponse({"error": "Forbidden"}, status=HTTPStatus.FORBIDDEN)
+
+    user = User.objects.filter(id=user_id).first()
+    if user is None:
+        return JsonResponse({"error": "User not found"}, status=HTTPStatus.NOT_FOUND)
+
     skill_id = request.POST.get("skill_id")
     skill_name = request.POST.get("name")
     created = False
-    added = False
     skill = None
 
     if skill_id:
-        skill = get_object_or_404(Skill, id=skill_id)
+        skill = Skill.objects.filter(id=skill_id).first()
+        if skill is None:
+            return JsonResponse(
+                {"error": "Skill not found"}, status=HTTPStatus.NOT_FOUND
+            )
     elif skill_name:
         skill, created = Skill.objects.get_or_create(name=skill_name.strip())
 
+    added = False
     if skill:
-        if not UserSkill.objects.filter(user=user, skill=skill).exists():
+        if not user.user_skills.filter(skill=skill).exists():
             UserSkill.objects.create(user=user, skill=skill)
             added = True
-        else:
-            added = False
+
     return JsonResponse(
         {
             "id": skill.id if skill else None,
@@ -147,8 +168,15 @@ def add_user_skill(request, user_id):
 @login_required
 def remove_user_skill(request, user_id, skill_id):
     if request.user.id != user_id:
-        return JsonResponse({"error": "Forbidden"}, status=403)
-    user = get_object_or_404(User, id=user_id)
-    skill = get_object_or_404(Skill, id=skill_id)
-    UserSkill.objects.filter(user=user, skill=skill).delete()
+        return JsonResponse({"error": "Forbidden"}, status=HTTPStatus.FORBIDDEN)
+
+    user = User.objects.filter(id=user_id).first()
+    if user is None:
+        return JsonResponse({"error": "User not found"}, status=HTTPStatus.NOT_FOUND)
+
+    skill = Skill.objects.filter(id=skill_id).first()
+    if skill is None:
+        return JsonResponse({"error": "Skill not found"}, status=HTTPStatus.NOT_FOUND)
+
+    user.user_skills.filter(skill=skill).delete()
     return JsonResponse({"status": "ok"})

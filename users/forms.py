@@ -1,7 +1,9 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.exceptions import ValidationError
+
 from .models import User
+from .utils import validate_github_url, validate_phone
 
 
 class RegistrationForm(forms.ModelForm):
@@ -60,25 +62,7 @@ class ProfileEditForm(forms.ModelForm):
         }
 
     def clean_phone(self):
-        phone = self.cleaned_data.get("phone")
-        if phone:
-            if phone.startswith("8"):
-                phone = "+7" + phone[1:]
-            if not (
-                    phone.startswith("+7") and len(phone) == 12 and phone[1:].isdigit()
-            ):
-                raise ValidationError(
-                    "Неверный формат номера. Используйте 8XXXXXXXXXX или +7XXXXXXXXXX"
-                )
-            qs = User.objects.exclude(pk=self.instance.pk).filter(phone=phone)
-            if qs.exists():
-                raise ValidationError(
-                    "Пользователь с таким номером телефона уже существует"
-                )
-        return phone
+        return validate_phone(self.cleaned_data.get("phone"), self.instance.pk)
 
     def clean_github_url(self):
-        url = self.cleaned_data.get("github_url")
-        if url and "github.com" not in url:
-            raise ValidationError("Ссылка должна вести на GitHub")
-        return url
+        return validate_github_url(self.cleaned_data.get("github_url"))

@@ -14,7 +14,6 @@ urlpatterns = [
         views.toggle_participate,
         name="toggle_participate",
     ),
-
     path(
         "skills/", views.project_skill_autocomplete, name="project_skill_autocomplete"
     ),

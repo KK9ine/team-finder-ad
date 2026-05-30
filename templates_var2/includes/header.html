@@ -32,12 +32,12 @@
                     <span class="username">{{ request.user.name }} {{ request.user.surname }}</span>
                 </a>
                 {% else %}
-                <button class="button button-login nav-link" onclick="window.location.href='{% url 'login' %}'">
+                <button class="button button-login nav-link" onclick="window.location.href='{% url 'users:login' %}'">
                     {% include 'includes/svg/login.html' %}
                     <p>Войти</p>
                 </button>
                 <button class="button button-register nav-link black"
-                        onclick="window.location.href='{% url 'register' %}'">
+                        onclick="window.location.href='{% url 'users:register' %}'">
                     {% include 'includes/svg/register.html' %}
                     <p>Регистрация</p>
                 </button>

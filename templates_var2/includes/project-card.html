@@ -35,8 +35,7 @@
         <div class="project-participants">
             {% include 'includes/svg/participants.html' %}
             {{ count }}
-            {% if count|add:'-11'|divisibleby:100 or count|add:'-12'|divisibleby:100 or count|add:'-13'|divisibleby:100
-            or count|add:'-14'|divisibleby:100 %}
+            {% if count|add:'-11'|divisibleby:100 or count|add:'-12'|divisibleby:100 or count|add:'-13'|divisibleby:100 or count|add:'-14'|divisibleby:100 %}
             участников
             {% elif count|add:'-1'|divisibleby:10 %}
             участник
